@@ -289,6 +289,43 @@ export default function App() {
     }
   };
 
+  // Cliente nova marcada pela agenda: reaproveita a ficha se o telefone ja existe.
+  const handleQuickCreatePatient = async (name: string, phone: string) => {
+    const normalized = normalizePhone(phone);
+    const existing = patients.find(p => (p.normalizedPhone || normalizePhone(p.phone)) === normalized);
+    if (existing) return existing;
+    const patient: Patient = {
+      id: `pat-${Date.now()}`,
+      name,
+      phone,
+      normalizedPhone: normalized,
+      importantNotes: "",
+      quickNotes: "",
+      absencesCount: 0,
+      history: []
+    };
+    await handleSavePerson(patient, null);
+    return patient;
+  };
+
+  // Importacao de planilha: grava as fichas (novas e atualizadas) e os lembretes de retorno.
+  const handleImportClients = async (imported: Patient[], reminders: Omit<ClinicalReminder, "id" | "status" | "createdBy" | "createdAt" | "updatedAt" | "completedAt">[]) => {
+    const byId = new Map(imported.map(p => [p.id, { ...p, normalizedPhone: normalizePhone(p.phone) }]));
+    const merged = [
+      ...imported.filter(p => !patients.some(existing => existing.id === p.id)).map(p => byId.get(p.id)!),
+      ...patients.map(p => byId.get(p.id) || p)
+    ];
+    setPatients(merged);
+    setContacts(prev => linkContactsToPatients(prev, merged));
+    await apiClient.savePatients(merged);
+    const created: ClinicalReminder[] = [];
+    for (const reminder of reminders) {
+      created.push(await apiClient.createClinicalReminder(reminder));
+    }
+    if (created.length) setClinicalReminders(current => [...created, ...current]);
+    showToast(`${imported.length} clientes importadas${created.length ? ` e ${created.length} lembretes criados` : ""}.`);
+  };
+
   const handleDeletePatient = (patientId: string) => {
     const updatedPatients = patients.filter(p => p.id !== patientId);
     savePatients(updatedPatients);
@@ -478,7 +515,8 @@ export default function App() {
   ) => {
     const created = await apiClient.createClinicalReminder(reminder);
     setClinicalReminders(current => [created, ...current]);
-    showToast("Lembrete clinico criado.");
+    showToast("Lembrete criado.");
+    return created;
   };
 
   const handleUpdateClinicalReminder = async (reminder: ClinicalReminder) => {
@@ -797,6 +835,8 @@ export default function App() {
               onSyncCalBooking={handleSyncCalBooking}
               onCreateAppointment={handleCreateAppointment}
               onViewAppointment={setSelectedAppointment}
+              onCreatePatient={handleQuickCreatePatient}
+              onCreateReminder={handleCreateClinicalReminder}
               onBackToDashboard={() => {
                 setBookingContext(undefined);
                 setBookingPreferredProfessionalId("");
@@ -821,6 +861,9 @@ export default function App() {
               onOpenNewAppointmentForPatient={handleOpenNewAppointmentForPatient}
               onOpenReturnForPatient={handleOpenReturnForPatient}
               onCreateClinicalReminder={handleCreateClinicalReminder}
+              clinicalReminders={clinicalReminders}
+              onUpdateClinicalReminder={handleUpdateClinicalReminder}
+              onImportClients={handleImportClients}
             />
           )}
 

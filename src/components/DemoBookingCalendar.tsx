@@ -1,7 +1,11 @@
-import React, { useMemo, useState } from "react";
-import { CalendarCheck2, ChevronLeft, ChevronRight, Clock, LoaderCircle, RefreshCw } from "lucide-react";
-import { Appointment, ClinicSettings, Patient, Professional } from "../types";
+import React, { useEffect, useMemo, useState } from "react";
+import { BellRing, CalendarCheck2, ChevronLeft, ChevronRight, Clock, LoaderCircle, RefreshCw } from "lucide-react";
+import { Appointment, ClinicSettings, ClinicalReminder, Patient, Professional } from "../types";
 import { SalonService } from "../data/mockData";
+import { ReminderPicker } from "./ReminderPicker";
+import { emptyReminderDraft, formatLongDate, reminderDueDate, suggestedReturn, todayISO } from "../utils/reminders";
+
+export type NewReminderInput = Omit<ClinicalReminder, "id" | "status" | "createdBy" | "createdAt" | "updatedAt" | "completedAt">;
 
 // Calendario de demonstracao: substitui o Cal.com enquanto o salao nao tem conta conectada.
 // Mostra os horarios livres reais da agenda e cria o agendamento direto no sistema.
@@ -14,6 +18,8 @@ interface DemoBookingCalendarProps {
   settings: ClinicSettings;
   onCreateAppointment: (draft: Omit<Appointment, "id">) => Promise<Appointment>;
   onViewAppointment: (appointment: Appointment) => void;
+  onCreatePatient?: (name: string, phone: string) => Promise<Patient>;
+  onCreateReminder?: (reminder: NewReminderInput) => Promise<unknown>;
 }
 
 const WEEKDAYS_SHORT = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -26,7 +32,7 @@ const toTime = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${
 const parseISO = (iso: string) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
 
 export const DemoBookingCalendar: React.FC<DemoBookingCalendarProps> = ({
-  professional, service, patient, appointments, settings, onCreateAppointment, onViewAppointment
+  professional, service, patient, appointments, settings, onCreateAppointment, onViewAppointment, onCreatePatient, onCreateReminder
 }) => {
   const workingDays = professional.workingDays?.length ? professional.workingDays : (settings.workingDays || [2, 3, 4, 5, 6]);
   const [weekOffset, setWeekOffset] = useState(0);
@@ -37,6 +43,18 @@ export const DemoBookingCalendar: React.FC<DemoBookingCalendarProps> = ({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [created, setCreated] = useState<Appointment | null>(null);
+  const [reminder, setReminder] = useState(emptyReminderDraft());
+  const [createdReminderDue, setCreatedReminderDue] = useState("");
+
+  // Ao trocar o servico, sugere o prazo de retorno dele (ela pode mudar).
+  useEffect(() => {
+    const suggestion = suggestedReturn(service?.returnDays);
+    setReminder(current => ({
+      ...current,
+      ...suggestion,
+      note: service ? `Oferecer ${service.name.toLowerCase()} de novo` : current.note
+    }));
+  }, [service?.name]);
 
   const days = useMemo(() => {
     const list: Date[] = [];
@@ -78,10 +96,14 @@ export const DemoBookingCalendar: React.FC<DemoBookingCalendarProps> = ({
     const clientName = patient?.name || name.trim();
     const clientPhone = patient?.phone || phone.trim();
     if (!clientName || !clientPhone) return setError("Informe nome e WhatsApp da cliente.");
+    const due = reminder.enabled ? reminderDueDate(reminder, day) : "";
+    if (reminder.enabled && !due) return setError("Escolha a data do lembrete.");
     setSaving(true);
     try {
+      // Cliente nova vira ficha, para o historico ficar guardado.
+      const linkedPatient = patient || (onCreatePatient ? await onCreatePatient(clientName, clientPhone) : undefined);
       const appointment = await onCreateAppointment({
-        patientId: patient?.id || "",
+        patientId: linkedPatient?.id || "",
         patientName: clientName,
         patientPhone: clientPhone,
         professionalId: professional.id,
@@ -95,6 +117,17 @@ export const DemoBookingCalendar: React.FC<DemoBookingCalendarProps> = ({
         source: "internal",
         confirmationStatus: "pending"
       });
+      if (due && onCreateReminder) {
+        await onCreateReminder({
+          title: reminder.note.trim() || `Chamar ${clientName.split(" ")[0]} de novo`,
+          description: `Último serviço: ${service.name} com ${professional.name} em ${day.split("-").reverse().join("/")}.`,
+          priority: "Media",
+          dueDate: due,
+          patientId: linkedPatient?.id,
+          professionalId: professional.id
+        });
+      }
+      setCreatedReminderDue(due);
       setCreated(appointment);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não foi possível agendar.");
@@ -103,7 +136,7 @@ export const DemoBookingCalendar: React.FC<DemoBookingCalendarProps> = ({
     }
   };
 
-  const reset = () => { setCreated(null); setDay(""); setTime(""); setName(""); setPhone(""); };
+  const reset = () => { setCreated(null); setCreatedReminderDue(""); setReminder(r => ({ ...r, enabled: false })); setDay(""); setTime(""); setName(""); setPhone(""); };
 
   if (created) {
     const d = parseISO(created.date);
@@ -118,6 +151,11 @@ export const DemoBookingCalendar: React.FC<DemoBookingCalendarProps> = ({
           <h2 className="font-serif text-2xl text-[#241f14] mt-1">{created.patientName}</h2>
           <p className="text-sm text-[#241f14] mt-2 capitalize">{WEEKDAYS_LONG[d.getDay()]}, {d.getDate()} de {MONTHS[d.getMonth()]} · {created.time}</p>
           <p className="text-xs text-[#8a7e64] mt-1">{created.type} com {professional.name} · {created.duration} min</p>
+          {createdReminderDue && (
+            <p className="inline-flex items-center gap-1.5 mt-3 px-3 py-1.5 rounded-full bg-[#fffaf0] border border-[#B08C2C]/40 text-[11px] font-bold text-[#2b2410]">
+              <BellRing className="w-3.5 h-3.5 text-[#B08C2C]" /> Lembrete: {formatLongDate(createdReminderDue)}
+            </p>
+          )}
           <div className="flex flex-wrap gap-2 mt-5 justify-center md:justify-start">
             <button type="button" onClick={() => onViewAppointment(created)} className="px-4 py-2.5 bg-[#2b2410] text-white rounded-2xl text-xs font-bold">Ver agendamento</button>
             <button type="button" onClick={reset} className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-white border border-[#e3d6b8] text-[#2b2410] rounded-2xl text-xs font-bold"><RefreshCw className="w-3.5 h-3.5" /> Marcar outro</button>
@@ -138,7 +176,7 @@ export const DemoBookingCalendar: React.FC<DemoBookingCalendarProps> = ({
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_260px]">
+    <div className="grid gap-6 lg:grid-cols-[1fr_290px]">
       <div>
         <div className="flex items-center justify-between mb-3">
           <p className="text-sm font-bold text-[#241f14] capitalize">
@@ -211,6 +249,13 @@ export const DemoBookingCalendar: React.FC<DemoBookingCalendarProps> = ({
             <input value={phone} onChange={e => setPhone(e.target.value)} placeholder="WhatsApp (83) 9...." className="w-full bg-white border border-[#efe7d6] rounded-xl px-3 py-2 text-sm outline-none focus:border-[#2b2410]" />
           </div>
         )}
+        <ReminderPicker
+          value={reminder}
+          onChange={setReminder}
+          baseDate={day || todayISO()}
+          compact
+          suggestionLabel={service?.returnDays ? `Sugestão para ${service.name.toLowerCase()}. Ela pode mudar.` : undefined}
+        />
         {error && <p className="text-xs text-red-700">{error}</p>}
         <button
           type="button"

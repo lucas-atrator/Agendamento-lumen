@@ -10,6 +10,10 @@ import {
 import { normalizePhone } from "../utils/phone";
 import { lookupCep } from "../services/cep";
 import { appointmentTypeChipClass } from "../utils/appointmentType";
+import { ImportClientsModal } from "./ImportClientsModal";
+import { ReminderPicker } from "./ReminderPicker";
+import type { NewReminderInput } from "./DemoBookingCalendar";
+import { dueBadge, emptyReminderDraft, reminderDueDate, todayISO } from "../utils/reminders";
 import {
   Users,
   Search,
@@ -27,7 +31,10 @@ import {
   Bell,
   ContactRound,
   Link2,
-  MessageCircle
+  MessageCircle,
+  Upload,
+  BellRing,
+  Check
 } from "lucide-react";
 
 const formatCpf = (value: string) => {
@@ -84,7 +91,10 @@ interface PeopleViewProps {
   onDeletePatient: (patientId: string) => void;
   onOpenNewAppointmentForPatient: (patientId: string) => void;
   onOpenReturnForPatient: (patientId: string) => void;
-  onCreateClinicalReminder: (reminder: Omit<ClinicalReminder, "id" | "status" | "createdBy" | "createdAt" | "updatedAt" | "completedAt">) => Promise<void>;
+  onCreateClinicalReminder: (reminder: Omit<ClinicalReminder, "id" | "status" | "createdBy" | "createdAt" | "updatedAt" | "completedAt">) => Promise<unknown>;
+  clinicalReminders?: ClinicalReminder[];
+  onUpdateClinicalReminder?: (reminder: ClinicalReminder) => Promise<void>;
+  onImportClients?: (patients: Patient[], reminders: NewReminderInput[]) => Promise<void>;
 }
 
 type PersonModalMode = "new" | "edit" | "convert";
@@ -99,9 +109,16 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
   onDeletePatient,
   onOpenNewAppointmentForPatient,
   onOpenReturnForPatient,
-  onCreateClinicalReminder
+  onCreateClinicalReminder,
+  clinicalReminders = [],
+  onUpdateClinicalReminder,
+  onImportClients
 }) => {
   const [searchQuery, setSearchQuery] = useState("");
+  const [showImport, setShowImport] = useState(false);
+  const [showClientReminder, setShowClientReminder] = useState(false);
+  const [clientReminder, setClientReminder] = useState(() => ({ ...emptyReminderDraft(), enabled: true }));
+  const [savingClientReminder, setSavingClientReminder] = useState(false);
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
 
   const [showPersonModal, setShowPersonModal] = useState(false);
@@ -464,26 +481,68 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
     setShowContactModal(false);
   };
 
-  const handleCreateReminderForSelectedPatient = async () => {
+  const handleCreateReminderForSelectedPatient = () => {
     if (!selectedPatient) return;
-    const title = window.prompt(`Titulo do lembrete para ${selectedPatient.name}`);
-    if (!title) return;
-    const description = window.prompt("Descricao do lembrete (opcional)") || "";
+    const lastService = patientTimeline.find(item => item.status === "Atendido")?.type;
+    setClientReminder({ ...emptyReminderDraft(), enabled: true, note: lastService ? `Oferecer ${lastService.toLowerCase()} de novo` : "" });
+    setShowClientReminder(true);
+  };
+
+  const saveClientReminder = async () => {
+    if (!selectedPatient) return;
+    const due = reminderDueDate(clientReminder, todayISO());
+    if (!due) return alert("Escolha a data do lembrete.");
+    setSavingClientReminder(true);
     try {
       await onCreateClinicalReminder({
-        title,
-        description,
+        title: clientReminder.note.trim() || `Chamar ${selectedPatient.name.split(" ")[0]} de novo`,
+        description: "",
         priority: "Media",
+        dueDate: due,
         patientId: selectedPatient.id
       });
+      setShowClientReminder(false);
     } catch (error) {
       alert(error instanceof Error ? error.message : "Nao foi possivel criar o lembrete.");
+    } finally {
+      setSavingClientReminder(false);
     }
   };
 
-  const patientAppointments = selectedPatient
-    ? appointments.filter(a => a.patientId === selectedPatient.id)
+  const patientTimeline = useMemo(() => {
+    if (!selectedPatient) return [];
+    const fromAgenda = appointments
+      .filter(a => a.patientId === selectedPatient.id)
+      .map(a => ({
+        key: a.id, date: a.date, time: a.time, endTime: a.endTime, type: a.type, status: a.status, notes: a.notes,
+        professional: professionalsById.get(a.professionalId)?.name || ""
+      }));
+    const seen = new Set(fromAgenda.map(a => `${a.date}|${normalizeSearchText(a.type)}`));
+    const fromHistory = (selectedPatient.history || [])
+      .filter(h => !seen.has(`${h.date}|${normalizeSearchText(h.type)}`))
+      .map((h, i) => ({ key: `hist-${i}-${h.date}`, date: h.date, time: "", endTime: "", type: h.type, status: h.status, notes: h.notes, professional: h.professional || "" }));
+    return [...fromAgenda, ...fromHistory].sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`));
+  }, [selectedPatient, appointments, professionalsById]);
+
+  const patientSummary = useMemo(() => {
+    const done = patientTimeline.filter(item => item.status === "Atendido");
+    const counts = new Map<string, number>();
+    done.forEach(item => counts.set(item.type, (counts.get(item.type) || 0) + 1));
+    return {
+      visits: done.length,
+      first: done[done.length - 1]?.date,
+      last: done[0],
+      services: Array.from(counts.entries()).sort((a, b) => b[1] - a[1])
+    };
+  }, [patientTimeline]);
+
+  const patientReminders = selectedPatient
+    ? clinicalReminders
+      .filter(r => r.patientId === selectedPatient.id && r.status === "Aberto")
+      .sort((a, b) => (a.dueDate || "9999").localeCompare(b.dueDate || "9999"))
     : [];
+
+  const brDate = (iso?: string) => (iso ? iso.split("-").reverse().join("/") : "");
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -510,6 +569,16 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
               className="w-full bg-white border border-[#efe7d6] rounded-2xl pl-11 pr-4 py-2.5 text-xs outline-none focus:border-[#2b2410] focus:ring-1 focus:ring-[#2b2410] transition-all"
             />
           </div>
+
+          {onImportClients && (
+            <button
+              onClick={() => setShowImport(true)}
+              className="flex items-center justify-center gap-2 px-5 py-2.5 bg-white text-[#2b2410] border border-[#e3d6b8] rounded-full text-xs font-semibold hover:bg-[#faf7f0] active:scale-95 transition-all"
+            >
+              <Upload className="w-4 h-4 text-[#B08C2C]" />
+              <span>Importar clientes</span>
+            </button>
+          )}
 
           <button
             onClick={openNewPersonModal}
@@ -716,27 +785,82 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
               </div>
 
               <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2 border-b border-[#faf7f0] pb-2">
+                  <h4 className="font-serif text-lg text-[#2b2410] flex items-center gap-1.5">
+                    <BellRing className="w-4 h-4 text-[#B08C2C]" />
+                    Lembretes desta cliente
+                  </h4>
+                  <button onClick={handleCreateReminderForSelectedPatient} className="inline-flex items-center gap-1 px-3 py-1.5 bg-white border border-[#e3d6b8] rounded-xl text-[10px] font-bold text-[#2b2410] hover:bg-[#faf7f0]">
+                    <Plus className="w-3 h-3" /> Lembrar
+                  </button>
+                </div>
+                {patientReminders.length === 0 ? (
+                  <p className="text-xs text-[#a89a78] italic">Nenhum lembrete aberto. Use "Lembrar" para chamar de novo daqui a um tempo.</p>
+                ) : (
+                  <ul className="space-y-2">
+                    {patientReminders.map(reminder => {
+                      const badge = dueBadge(reminder.dueDate);
+                      return (
+                        <li key={reminder.id} className="p-3 bg-[#fffaf0] border border-[#B08C2C]/30 rounded-xl text-xs flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="font-bold text-[#241f14]">{reminder.title}</p>
+                            <p className="text-[10px] text-[#8a7e64] mt-0.5">{brDate(reminder.dueDate)}</p>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${badge.className}`}>{badge.label}</span>
+                            {onUpdateClinicalReminder && (
+                              <button title="Concluir" onClick={() => void onUpdateClinicalReminder({ ...reminder, status: "Concluido" })} className="p-1.5 rounded-lg bg-white border border-[#e3d6b8] hover:bg-[#faf7f0]">
+                                <Check className="w-3.5 h-3.5 text-green-700" />
+                              </button>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+
+              <div className="space-y-3">
                 <h4 className="font-serif text-lg text-[#2b2410] flex items-center gap-1.5 border-b border-[#faf7f0] pb-2">
                   <ClipboardList className="w-4 h-4 text-[#B08C2C]" />
-                  Historico de Atendimentos
+                  Histórico: o que ela já fez
                 </h4>
 
-                <div className="space-y-2 max-h-[220px] overflow-y-auto pr-2">
-                  {patientAppointments.length === 0 ? (
+                {patientSummary.visits > 0 && (
+                  <div className="bg-[#fffdf8] border border-[#f6f0e4] rounded-2xl p-3 space-y-2 text-xs">
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      <div><p className="text-lg font-bold text-[#2b2410]">{patientSummary.visits}</p><p className="text-[9px] uppercase font-bold text-[#a89a78]">visitas</p></div>
+                      <div><p className="text-sm font-bold text-[#2b2410] mt-1">{brDate(patientSummary.last?.date)}</p><p className="text-[9px] uppercase font-bold text-[#a89a78]">última vez</p></div>
+                      <div><p className="text-sm font-bold text-[#2b2410] mt-1">{brDate(patientSummary.first)}</p><p className="text-[9px] uppercase font-bold text-[#a89a78]">cliente desde</p></div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 pt-1 border-t border-[#f6f0e4]">
+                      {patientSummary.services.map(([service, count]) => (
+                        <span key={service} className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${appointmentTypeChipClass(service)}`}>
+                          {service}{count > 1 ? ` ×${count}` : ""}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-2 max-h-[320px] overflow-y-auto pr-2">
+                  {patientTimeline.length === 0 ? (
                     <p className="text-xs text-[#a89a78] italic text-center py-6">Nenhum atendimento registrado.</p>
                   ) : (
-                    patientAppointments.map(app => (
-                      <div key={app.id} className="p-3 bg-[#fffdf8] border border-[#f6f0e4] rounded-xl text-xs flex justify-between items-center gap-3">
-                        <div>
-                          <p className="font-bold text-[#241f14]">{formatDateAndCompleteTime(app.date, app.time, app.endTime)}</p>
-                          <div className="flex items-center gap-2 mt-1">
-                            <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${appointmentTypeChipClass(app.type)}`}>
-                              {app.type}
-                            </span>
-                            <span className="text-[10px] text-[#8a7e64] uppercase font-bold">{app.status}</span>
-                          </div>
-                          {app.notes && <p className="text-[10px] text-[#a89a78] mt-1 italic">"{app.notes}"</p>}
+                    patientTimeline.map(item => (
+                      <div key={item.key} className="p-3 bg-[#fffdf8] border border-[#f6f0e4] rounded-xl text-xs">
+                        <p className="font-bold text-[#241f14]">
+                          {item.time ? formatDateAndCompleteTime(item.date, item.time, item.endTime) : brDate(item.date)}
+                          {item.professional && <span className="font-normal text-[#8a7e64]"> · com {item.professional}</span>}
+                        </p>
+                        <div className="flex items-center gap-2 mt-1">
+                          <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${appointmentTypeChipClass(item.type)}`}>
+                            {item.type}
+                          </span>
+                          <span className={`text-[10px] uppercase font-bold ${item.status === "Faltou" || item.status === "Cancelado" ? "text-red-700" : "text-[#8a7e64]"}`}>{item.status}</span>
                         </div>
+                        {item.notes && <p className="text-[11px] text-[#8a7e64] mt-1 italic">"{item.notes}"</p>}
                       </div>
                     ))
                   )}
@@ -766,7 +890,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                   className="w-full flex items-center justify-center gap-1.5 px-4 py-2.5 bg-white text-[#2b2410] border border-[#e3d6b8] rounded-xl text-xs font-bold hover:bg-[#faf7f0] active:scale-95 transition-all"
                 >
                   <Bell className="w-3.5 h-3.5 text-[#B08C2C]" />
-                  <span>Novo Lembrete Clinico</span>
+                  <span>Lembrar desta cliente</span>
                 </button>
 
                 <button
@@ -1269,6 +1393,26 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
               </button>
             </div>
 
+          </div>
+        </div>
+      )}
+
+      {showImport && onImportClients && (
+        <ImportClientsModal patients={patients} onClose={() => setShowImport(false)} onImport={onImportClients} />
+      )}
+
+      {showClientReminder && selectedPatient && (
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-[32px] border border-[#efe7d6] shadow-2xl w-full max-w-md p-6 space-y-4">
+            <div>
+              <p className="text-[10px] uppercase font-extrabold tracking-widest text-[#B08C2C]">Lembrar desta cliente</p>
+              <h3 className="font-serif text-2xl text-[#2b2410]">{selectedPatient.name}</h3>
+            </div>
+            <ReminderPicker value={clientReminder} onChange={setClientReminder} baseDate={todayISO()} alwaysOn />
+            <div className="flex justify-end gap-3">
+              <button type="button" onClick={() => setShowClientReminder(false)} className="px-5 py-3 border border-[#e3d6b8] text-[#2b2410] rounded-2xl text-xs font-bold">Cancelar</button>
+              <button type="button" disabled={savingClientReminder} onClick={() => void saveClientReminder()} className="px-6 py-3 bg-[#2b2410] text-white rounded-2xl text-xs font-bold disabled:opacity-40">Salvar lembrete</button>
+            </div>
           </div>
         </div>
       )}

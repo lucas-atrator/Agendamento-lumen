@@ -136,6 +136,7 @@ export interface Patient {
     type: string;
     notes: string;
     status: AppointmentStatus;
+    professional?: string;
   }[];
 }
 

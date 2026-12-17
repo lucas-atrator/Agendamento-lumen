@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Appointment, BookingContext, CalBookingSuccess, ClinicSettings, Contact, Patient, Professional, ProfessionalEventType, SystemUser } from "../types";
 import { CalInlineEmbed } from "./CalInlineEmbed";
-import { DemoBookingCalendar } from "./DemoBookingCalendar";
+import { DemoBookingCalendar, NewReminderInput } from "./DemoBookingCalendar";
 import { SALON_SERVICE_CATALOG } from "../data/mockData";
 import { normalizePhone } from "../utils/phone";
 import { ArrowLeft, BookOpenCheck, CalendarCheck2, CalendarDays, CalendarPlus, CheckCircle2, ExternalLink, LoaderCircle, RefreshCw, Search, UserRound, UserRoundCheck, X } from "lucide-react";
@@ -23,6 +23,8 @@ interface ScheduleViewProps {
   onSyncCalBooking: (booking: CalBookingSuccess) => Promise<Appointment | null>;
   onCreateAppointment: (draft: Omit<Appointment, "id">) => Promise<Appointment>;
   onViewAppointment: (appointment: Appointment) => void;
+  onCreatePatient?: (name: string, phone: string) => Promise<Patient>;
+  onCreateReminder?: (reminder: NewReminderInput) => Promise<unknown>;
   onBackToDashboard: () => void;
   onStartNewBooking: (professionalId: string) => void;
 }
@@ -51,6 +53,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
   onSyncCalBooking,
   onCreateAppointment,
   onViewAppointment,
+  onCreatePatient,
+  onCreateReminder,
   onBackToDashboard,
   onStartNewBooking
 }) => {
@@ -600,6 +604,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                         settings={settings}
                         onCreateAppointment={onCreateAppointment}
                         onViewAppointment={onViewAppointment}
+                        onCreatePatient={onCreatePatient}
+                        onCreateReminder={onCreateReminder}
                       />
                     ) : (
                       <CalInlineEmbed

@@ -12,7 +12,8 @@ import {
   INITIAL_PROFESSIONALS,
   INITIAL_SETTINGS,
   INITIAL_TIME_OFF,
-  INITIAL_USERS
+  INITIAL_USERS,
+  INITIAL_REMINDERS
 } from "../src/data/mockData";
 import {
   AppBootstrapData,
@@ -94,7 +95,7 @@ const demoState = {
   users: INITIAL_USERS,
   professionals: INITIAL_PROFESSIONALS.map(withProfessionalDefaults),
   contacts: INITIAL_CONTACTS,
-  clinicalReminders: [] as ClinicalReminder[],
+  clinicalReminders: INITIAL_REMINDERS as ClinicalReminder[],
   timeOff: INITIAL_TIME_OFF,
   settings: INITIAL_SETTINGS
 };

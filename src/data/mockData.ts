@@ -1,4 +1,4 @@
-import { Patient, Appointment, SystemUser, ClinicSettings, Professional, Contact, TimeOffEntry } from "../types";
+import { Patient, Appointment, SystemUser, ClinicSettings, Professional, Contact, TimeOffEntry, ClinicalReminder } from "../types";
 import { normalizePhone } from "../utils/phone";
 
 // Dados de demonstracao. Clientes e telefones sao ficticios.
@@ -9,21 +9,22 @@ export interface SalonService {
   minutes: number;
   price: string;
   hint: string;
+  returnDays?: number; // sugestao de quando chamar de novo
 }
 
 export const SALON_SERVICE_CATALOG: SalonService[] = [
-  { name: "Corte", minutes: 30, price: "R$ 60", hint: "Não inclui escova" },
-  { name: "Escova", minutes: 45, price: "a partir de R$ 50", hint: "Varia pelo tamanho" },
-  { name: "Selagem", minutes: 210, price: "R$ 200 a R$ 400", hint: "Alisamento premium · 3h a 4h" },
-  { name: "Botox Capilar", minutes: 180, price: "R$ 150 a R$ 350", hint: "Redução de volume · 2h30 a 3h30" },
-  { name: "Mechas", minutes: 270, price: "a partir de R$ 450", hint: "Loiro personalizado · 4h a 5h" },
-  { name: "Morena Iluminada", minutes: 210, price: "a partir de R$ 400", hint: "Pontos de luz · 3h a 4h" },
-  { name: "Coloração", minutes: 150, price: "R$ 70 a R$ 180", hint: "Com ou sem produto do salão" },
-  { name: "Hidratação", minutes: 105, price: "R$ 90 a R$ 120", hint: "Madeishas / Tyrrel" },
-  { name: "Nutrição", minutes: 135, price: "R$ 100 a R$ 130", hint: "Óleos e reposição lipídica" },
-  { name: "Reconstrução", minutes: 165, price: "R$ 130 a R$ 150", hint: "SOS fios danificados" },
-  { name: "Tratamento 3D", minutes: 150, price: "R$ 150 a R$ 180", hint: "Hidrata · nutre · reconstrói" },
-  { name: "Cauterização", minutes: 135, price: "R$ 100 a R$ 120", hint: "Roffe ou Madeishas" }
+  { name: "Corte", minutes: 30, price: "R$ 60", hint: "Não inclui escova", returnDays: 45 },
+  { name: "Escova", minutes: 45, price: "a partir de R$ 50", hint: "Varia pelo tamanho", returnDays: 7 },
+  { name: "Selagem", minutes: 210, price: "R$ 200 a R$ 400", hint: "Alisamento premium · 3h a 4h", returnDays: 120 },
+  { name: "Botox Capilar", minutes: 180, price: "R$ 150 a R$ 350", hint: "Redução de volume · 2h30 a 3h30", returnDays: 90 },
+  { name: "Mechas", minutes: 270, price: "a partir de R$ 450", hint: "Loiro personalizado · 4h a 5h", returnDays: 90 },
+  { name: "Morena Iluminada", minutes: 210, price: "a partir de R$ 400", hint: "Pontos de luz · 3h a 4h", returnDays: 120 },
+  { name: "Coloração", minutes: 150, price: "R$ 70 a R$ 180", hint: "Com ou sem produto do salão", returnDays: 30 },
+  { name: "Hidratação", minutes: 105, price: "R$ 90 a R$ 120", hint: "Madeishas / Tyrrel", returnDays: 15 },
+  { name: "Nutrição", minutes: 135, price: "R$ 100 a R$ 130", hint: "Óleos e reposição lipídica", returnDays: 15 },
+  { name: "Reconstrução", minutes: 165, price: "R$ 130 a R$ 150", hint: "SOS fios danificados", returnDays: 30 },
+  { name: "Tratamento 3D", minutes: 150, price: "R$ 150 a R$ 180", hint: "Hidrata · nutre · reconstrói", returnDays: 30 },
+  { name: "Cauterização", minutes: 135, price: "R$ 100 a R$ 120", hint: "Roffe ou Madeishas", returnDays: 30 }
 ];
 
 export const SALON_SERVICES = SALON_SERVICE_CATALOG.map((service) => service.name);
@@ -294,4 +295,24 @@ export const INITIAL_APPOINTMENTS: Appointment[] = [
     status: "Agendado",
     notes: ""
   }
+];
+
+// Lembretes de retorno de exemplo. Datas relativas a hoje para a demonstracao sempre ter algo "para hoje".
+const daysFromToday = (n: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+const reminder = (id: string, title: string, description: string, due: number, patientId: string, professionalId: string, priority: ClinicalReminder["priority"] = "Media"): ClinicalReminder => ({
+  id, title, description, priority, status: "Aberto", dueDate: daysFromToday(due), patientId, professionalId,
+  createdBy: "usr-1", createdAt: "2026-11-01T12:00:00.000Z", updatedAt: "2026-11-01T12:00:00.000Z"
+});
+
+export const INITIAL_REMINDERS: ClinicalReminder[] = [
+  reminder("rem-1", "Retocar raiz da coloração", "Fez coloração há um mês. Oferecer retoque da raiz.", -2, "pat-4", "prof-2", "Alta"),
+  reminder("rem-2", "Oferecer manutenção da selagem", "Selagem feita em novembro. Boa hora para oferecer hidratação de manutenção.", 0, "pat-2", "prof-1"),
+  reminder("rem-3", "Chamar para tonalizar as mechas", "Mechas finas com tonalizante 10.1. Ela gosta de loiro frio.", 3, "pat-1", "prof-1"),
+  reminder("rem-4", "Oferecer botox capilar de novo", "Botox feito no início de dezembro. Dura uns 3 meses.", 75, "pat-3", "prof-2"),
+  reminder("rem-5", "Chamar para aparar o corte", "Corte em camadas. Primeira vez no salão, veio pelo Instagram.", 40, "pat-5", "prof-1", "Baixa")
 ];

@@ -10,8 +10,11 @@ import {
   HeartHandshake,
   Filter,
   Stethoscope,
-  Check
+  Check,
+  MessageCircle,
+  BellRing
 } from "lucide-react";
+import { addInterval, dueBadge, whatsappLink, ReminderUnit } from "../utils/reminders";
 import { appointmentTypeChipClass } from "../utils/appointmentType";
 import { AgendaPanel } from "./AgendaPanel";
 
@@ -57,6 +60,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const [selectedProfId, setSelectedProfId] = useState<string>("todas");
   const [showReminderModal, setShowReminderModal] = useState(false);
+  const [showAllReminders, setShowAllReminders] = useState(false);
   const [reminderTitle, setReminderTitle] = useState("");
   const [reminderDescription, setReminderDescription] = useState("");
   const [reminderPriority, setReminderPriority] = useState<ClinicalReminder["priority"]>("Media");
@@ -144,8 +148,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return clinicalReminders
       .filter(reminder => reminder.status === "Aberto")
       .filter(reminder => activeFilterId === "todas" || !reminder.professionalId || reminder.professionalId === activeFilterId)
-      .sort((a, b) => `${a.dueDate || "9999-99-99"} ${a.dueTime || "99:99"}`.localeCompare(`${b.dueDate || "9999-99-99"} ${b.dueTime || "99:99"}`))
-      .slice(0, 6);
+      .sort((a, b) => `${a.dueDate || "9999-99-99"} ${a.dueTime || "99:99"}`.localeCompare(`${b.dueDate || "9999-99-99"} ${b.dueTime || "99:99"}`));
   }, [activeFilterId, clinicalReminders]);
 
   const resetReminderForm = () => {
@@ -194,6 +197,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   };
 
   const patientName = (patientId?: string) => patients.find(patient => patient.id === patientId)?.name;
+  const patientById = (patientId?: string) => patients.find(patient => patient.id === patientId);
+  const dueNowCount = activeClinicalReminders.filter(r => r.dueDate && r.dueDate <= todayStr).length;
+  const visibleReminders = showAllReminders ? activeClinicalReminders : activeClinicalReminders.slice(0, 5);
+
+  const reminderWhatsappText = (reminder: ClinicalReminder) => {
+    const first = (patientName(reminder.patientId) || "").split(" ")[0];
+    return `Oi, ${first}! Tudo bem? 💛 Aqui é do ${settings.clinicName}. Passando para lembrar de você: ${reminder.title.charAt(0).toLowerCase()}${reminder.title.slice(1)}. Quer que eu veja um horário?`;
+  };
+
+  const postponeReminder = (reminder: ClinicalReminder, days: number) => {
+    const base = reminder.dueDate && reminder.dueDate > todayStr ? reminder.dueDate : todayStr;
+    void onUpdateClinicalReminder({ ...reminder, dueDate: addInterval(base, days, "dias") });
+  };
+
+  const quickDue = (amount: number, unit: ReminderUnit) => setReminderDueDate(addInterval(todayStr, amount, unit));
 
   const getGreeting = () => {
     const hours = new Date().getHours();
@@ -437,6 +455,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <h4 className="font-serif text-lg text-[#2b2410] flex items-center gap-2">
                 <HeartHandshake className="w-5 h-5 text-[#B08C2C]" />
                 Lembretes
+                {dueNowCount > 0 && (
+                  <span className="ml-1 px-2 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-bold font-sans">{dueNowCount} para hoje</span>
+                )}
               </h4>
               <button
                 type="button"
@@ -457,24 +478,37 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </p>
             ) : (
               <ul className="space-y-2.5">
-                {activeClinicalReminders.map(reminder => (
-                  <li key={reminder.id} className="bg-white/80 border border-[#efe7d6] rounded-2xl p-3 text-xs space-y-2">
+                {visibleReminders.map(reminder => {
+                  const badge = dueBadge(reminder.dueDate);
+                  const client = patientById(reminder.patientId);
+                  const isDue = !!reminder.dueDate && reminder.dueDate <= todayStr;
+                  return (
+                  <li key={reminder.id} className={`border rounded-2xl p-3 text-xs space-y-2 ${isDue ? "bg-white border-[#B08C2C]/50 shadow-sm" : "bg-white/70 border-[#efe7d6]"}`}>
                     <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="font-bold text-[#241f14]">{reminder.title}</p>
+                      <div className="min-w-0">
+                        {client && <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#B08C2C] flex items-center gap-1"><BellRing className="w-3 h-3" />{client.name}</p>}
+                        <p className="font-bold text-[#241f14] mt-0.5">{reminder.title}</p>
                         {reminder.description && <p className="text-[#8a7e64] mt-1 leading-relaxed">{reminder.description}</p>}
                       </div>
-                      <span className={`shrink-0 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
-                        reminder.priority === "Alta" ? "bg-red-50 text-red-700" : reminder.priority === "Baixa" ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-800"
-                      }`}>
-                        {reminder.priority}
+                      <span className={`shrink-0 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${badge.className}`}>
+                        {badge.label}
                       </span>
                     </div>
                     <div className="flex flex-wrap gap-2 text-[10px] text-[#8a7e64]">
-                      {reminder.dueDate && <span>{reminder.dueDate.split("-").reverse().join("/")}{reminder.dueTime ? ` as ${reminder.dueTime}` : ""}</span>}
-                      {patientName(reminder.patientId) && <span>Cliente: {patientName(reminder.patientId)}</span>}
+                      {reminder.dueDate && <span>{reminder.dueDate.split("-").reverse().join("/")}{reminder.dueTime ? ` às ${reminder.dueTime}` : ""}</span>}
+                      {client?.phone && <span>{client.phone}</span>}
                     </div>
-                    <div className="flex gap-2">
+                    {client?.phone && (
+                      <a
+                        href={whatsappLink(client.phone, reminderWhatsappText(reminder))}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-center gap-1.5 w-full py-2 bg-[#25D366] text-white rounded-lg text-[11px] font-bold hover:brightness-95"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" /> Chamar no WhatsApp
+                      </a>
+                    )}
+                    <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
                         onClick={() => void handleEditReminder(reminder)}
@@ -496,10 +530,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       >
                         Arquivar
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => postponeReminder(reminder, 7)}
+                        className="px-3 py-1.5 bg-white border border-[#e3d6b8] text-[#2b2410] rounded-lg text-[10px] font-bold"
+                      >
+                        Adiar 7 dias
+                      </button>
                     </div>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
+            )}
+            {activeClinicalReminders.length > 5 && (
+              <button type="button" onClick={() => setShowAllReminders(v => !v)} className="w-full text-[11px] font-bold text-[#2b2410] underline underline-offset-2">
+                {showAllReminders ? "Mostrar menos" : `Ver todos (${activeClinicalReminders.length})`}
+              </button>
             )}
           </div>
         </div>
@@ -524,6 +571,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </select>
                 <input type="date" value={reminderDueDate} onChange={(e) => setReminderDueDate(e.target.value)} className="bg-[#faf7f0] border border-[#efe7d6] rounded-2xl px-4 py-3 text-sm" />
                 <input type="time" value={reminderDueTime} onChange={(e) => setReminderDueTime(e.target.value)} className="bg-[#faf7f0] border border-[#efe7d6] rounded-2xl px-4 py-3 text-sm" />
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="font-bold text-[#8a7e64] mr-1">Lembrar daqui a:</span>
+                {([[7, "dias", "7 dias"], [15, "dias", "15 dias"], [30, "dias", "30 dias"], [2, "meses", "2 meses"], [3, "meses", "3 meses"], [6, "meses", "6 meses"]] as [number, ReminderUnit, string][]).map(([amount, unit, label]) => (
+                  <button key={label} type="button" onClick={() => quickDue(amount, unit)} className={`px-2.5 py-1 rounded-full border font-bold ${reminderDueDate === addInterval(todayStr, amount, unit) ? "bg-[#B08C2C] text-white border-[#B08C2C]" : "bg-white border-[#e3d6b8] text-[#2b2410]"}`}>{label}</button>
+                ))}
               </div>
               <select value={reminderPatientId} onChange={(e) => setReminderPatientId(e.target.value)} className="w-full bg-[#faf7f0] border border-[#efe7d6] rounded-2xl px-4 py-3 text-sm">
                 <option value="">Sem cliente vinculada</option>
