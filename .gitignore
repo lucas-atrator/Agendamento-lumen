@@ -1,0 +1,16 @@
+node_modules/
+build/
+dist/
+coverage/
+.vite/
+.DS_Store
+*.log
+!.env.example
+n8n/
+
+# Arquivos locais e dados reais, nunca versionar
+.env
+.env.*
+!.env.example
+/db/seeds/002_pacientes_agenda.sql
+/db/seeds/003_contact_professionals.sql

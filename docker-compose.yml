@@ -1,0 +1,49 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: lumen_agenda_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-clinic}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-clinic_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-salao_agenda}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-clinic} -d ${POSTGRES_DB:-salao_agenda}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    container_name: lumen_agenda_app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: 3001
+      DATABASE_URL: postgres://${POSTGRES_USER:-clinic}:${POSTGRES_PASSWORD:-clinic_dev_password}@postgres:5432/${POSTGRES_DB:-salao_agenda}
+      CAL_API_KEY: ${CAL_API_KEY:-}
+      CAL_API_KEY_ENILMA: ${CAL_API_KEY_ENILMA:-}
+      CAL_API_KEY_LUCIANA: ${CAL_API_KEY_LUCIANA:-}
+      CAL_API_VERSION: ${CAL_API_VERSION:-2026-05-01}
+      CAL_BOOKINGS_API_VERSION: ${CAL_BOOKINGS_API_VERSION:-2026-02-25}
+      CAL_BOOKINGS_LIST_API_VERSION: ${CAL_BOOKINGS_LIST_API_VERSION:-2026-05-01}
+      N8N_WEBHOOK_URL: ${N8N_WEBHOOK_URL:-}
+      AUTH_SECRET: ${AUTH_SECRET:-dev-clinic-auth-secret}
+      DEFAULT_INITIAL_PASSWORD: ${DEFAULT_INITIAL_PASSWORD:-123456}
+      N8N_CONFIRMATION_SECRET: ${N8N_CONFIRMATION_SECRET:-dev-n8n-confirmation-secret}
+      EVOLUTION_API_URL: ${EVOLUTION_API_URL:-}
+      EVOLUTION_INSTANCE_NAME: ${EVOLUTION_INSTANCE_NAME:-lumen}
+      EVOLUTION_ADMIN_API_KEY: ${EVOLUTION_ADMIN_API_KEY:-}
+      N8N_WHATSAPP_CONFIRMATION_WEBHOOK_URL: ${N8N_WHATSAPP_CONFIRMATION_WEBHOOK_URL:-}
+      EVOLUTION_WEBHOOK_SECRET: ${EVOLUTION_WEBHOOK_SECRET:-}
+    ports:
+      - "${APP_PORT:-3001}:3001"
+
+volumes:
+  postgres_data:

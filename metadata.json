@@ -1,0 +1,8 @@
+{
+  "name": "Agenda - Lúmen Espaço de Beleza",
+  "description": "Agenda e gestão do Lúmen Espaço de Beleza.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
